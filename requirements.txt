@@ -1,0 +1,8 @@
+streamlit
+pymupdf
+python-docx
+openpyxl
+pandas
+nltk
+plotly
+jupyter-server-proxy
