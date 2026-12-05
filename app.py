@@ -14,6 +14,13 @@ from preprocessing import (
     preprocessing_trace
 )
 
+from inverted_index import (
+    build_inverted_index,
+    get_dictionary,
+    inspect_term,
+    search
+)
+
 st.set_page_config(
     page_title="Information Retrieval System",
     page_icon="🔍",
@@ -40,6 +47,12 @@ if "extraction_time" not in st.session_state:
 
 if "preprocessing_result" not in st.session_state:
     st.session_state.preprocessing_result = None
+
+if "inverted_index_result" not in st.session_state:
+    st.session_state.inverted_index_result = None
+
+if "retrieval_result" not in st.session_state:
+    st.session_state.retrieval_result = None
 
 # ----------------------------------------
 # Dataset input
@@ -73,6 +86,8 @@ if source == "Existing Dataset":
             st.session_state.documents = documents
             st.session_state.errors = errors
             st.session_state.preprocessing_result = None
+            st.session_state.inverted_index_result = None
+            st.session_state.retrieval_result = None
 
 
             st.session_state.extraction_time = (
@@ -135,6 +150,8 @@ else:
         st.session_state.documents = documents
         st.session_state.errors = errors
         st.session_state.preprocessing_result = None
+        st.session_state.inverted_index_result = None
+        st.session_state.retrieval_result = None
 
         st.session_state.extraction_time = (
             perf_counter() - start
@@ -147,10 +164,13 @@ if st.sidebar.button("Clear Dataset"):
     st.session_state.errors = []
     st.session_state.extraction_time = 0.0
     st.session_state.preprocessing_result = None
+    st.session_state.inverted_index_result = None
+    st.session_state.retrieval_result = None
 
 
 documents = st.session_state.documents
 errors = st.session_state.errors
+
 
 
 # ----------------------------------------
@@ -219,10 +239,11 @@ else:
 # Document inventory
 # ----------------------------------------
 
-overview_tab, viewer_tab, preprocessing_tab = st.tabs([
+overview_tab, viewer_tab, preprocessing_tab, index_tab = st.tabs([
     "Document Inventory",
     "Document Viewer",
-    "Text Preprocessing"
+    "Text Preprocessing",
+    "Inverted Index & Retrieval"
 ])
 
 
@@ -416,6 +437,8 @@ with preprocessing_tab:
     if run_preprocessing:
 
         st.session_state.preprocessing_result = None
+        st.session_state.inverted_index_result = None
+        st.session_state.retrieval_result = None
 
         try:
 
@@ -817,3 +840,129 @@ with preprocessing_tab:
             "better retrieval effectiveness. Retrieval quality "
             "will be evaluated using relevance-based experiments."
         )
+
+# ----------------------------------------
+# Inverted index and query retrieval
+# ----------------------------------------
+
+with index_tab:
+    st.header("Inverted Index and Query Retrieval")
+    processed = st.session_state.preprocessing_result
+
+    if processed is None:
+        st.info("Run Text Preprocessing before building the inverted index.")
+    else:
+        st.caption("The index and queries use the last applied preprocessing configuration.")
+        with st.expander("Applied preprocessing configuration"):
+            st.dataframe(pd.DataFrame([
+                {"Operation": key.replace("_", " ").capitalize(), "Setting": str(value)}
+                for key, value in processed["options"].items()
+            ]), hide_index=True, width="stretch")
+
+        if st.button("Build Inverted Index", type="primary"):
+            st.session_state.inverted_index_result = None
+            st.session_state.retrieval_result = None
+            try:
+                with st.spinner("Constructing inverted index..."):
+                    st.session_state.inverted_index_result = build_inverted_index(processed["documents"])
+            except Exception as error:
+                st.error(f"Index construction failed: {error}")
+
+        index_result = st.session_state.inverted_index_result
+        if index_result is None:
+            st.info("Click Build Inverted Index to construct the term dictionary and postings.")
+        else:
+            index = index_result["index"]
+            st.subheader("Index Statistics")
+            c1, c2, c3 = st.columns(3)
+            c1.metric("Indexed Documents", index_result["document_count"])
+            c2.metric("Dictionary Size", f'{index_result["vocabulary_size"]:,}')
+            c3.metric("Total Tokens", f'{index_result["total_tokens"]:,}')
+            c1, c2 = st.columns(2)
+            c1.metric("Total Postings", f'{index_result["total_postings"]:,}')
+            c2.metric("Construction Time", f'{index_result["construction_time"]:.6f} s')
+            consistent = (
+                index_result["document_count"] == len(processed["documents"])
+                and index_result["vocabulary_size"] == processed["processed_vocabulary"]
+                and index_result["total_tokens"] == processed["processed_tokens"]
+                and sum(sum(p.values()) for p in index.values()) == processed["processed_tokens"]
+            )
+            if consistent:
+                st.success("Index consistency checks passed: document count, vocabulary and token frequencies match preprocessing.")
+            else:
+                st.error("Index consistency check failed.")
+
+            index_document_map = {d["doc_id"]: d for d in documents}
+            st.subheader("Dictionary and Postings Inspection")
+            dictionary = get_dictionary(index)
+            prefix = st.text_input("Filter dictionary by prefix (indexed form)", key="dictionary_prefix")
+            filtered_terms = [term for term in dictionary if term.startswith(prefix)]
+            limit = st.selectbox("Dictionary rows to display", [25, 50, 100, 250], key="dictionary_limit")
+            st.caption(f"Showing {min(limit, len(filtered_terms)):,} of {len(filtered_terms):,} matching terms.")
+            dictionary_rows = []
+            for term in filtered_terms[:limit]:
+                detail = inspect_term(index, term)
+                dictionary_rows.append({
+                    "Term": term,
+                    "Document Frequency": detail["document_frequency"],
+                    "Collection Frequency": detail["collection_frequency"],
+                    "Postings List": ", ".join(str(p["Document ID"]) for p in detail["postings"])
+                })
+            st.dataframe(pd.DataFrame(dictionary_rows, columns=["Term", "Document Frequency", "Collection Frequency", "Postings List"]), hide_index=True, width="stretch")
+
+            lookup_term = st.text_input("Inspect a term (exact indexed form)", value="power", key="index_lookup_term")
+            if lookup_term:
+                detail = inspect_term(index, lookup_term)
+                c1, c2 = st.columns(2)
+                c1.metric("Document Frequency", detail["document_frequency"])
+                c2.metric("Collection Frequency", detail["collection_frequency"])
+                if detail["postings"]:
+                    rows = [dict(p, Filename=index_document_map[p["Document ID"]]["filename"]) for p in detail["postings"]]
+                    st.dataframe(pd.DataFrame(rows)[["Document ID", "Filename", "Term Frequency"]], hide_index=True, width="stretch")
+                    st.write("Postings:", " -> ".join(f'{p["Document ID"]} (TF={p["Term Frequency"]})' for p in detail["postings"]))
+                else:
+                    st.info("This term is not in the dictionary.")
+
+            st.subheader("Query Retrieval")
+            with st.form("index_query_form"):
+                query = st.text_input("Enter search query", value="power electronic converters")
+                mode = st.radio("Retrieval mode", ["AND", "OR"], horizontal=True)
+                st.caption("AND requires all processed query terms; OR requires at least one. Single-term queries work in either mode.")
+                run_search = st.form_submit_button("Search Documents", type="primary")
+            if run_search:
+                st.session_state.retrieval_result = None
+                try:
+                    st.session_state.retrieval_result = search(index, query, processed["options"], mode)
+                except Exception as error:
+                    st.error(f"Search failed: {error}")
+
+            retrieval = st.session_state.retrieval_result
+            if retrieval is not None:
+                st.write("Executed query:", retrieval["original_query"])
+                st.write("Retrieval mode:", retrieval["mode"])
+                st.write("Processed query terms (unique):", ", ".join(retrieval["query_tokens"]) or "None")
+                c1, c2, c3, c4 = st.columns(4)
+                c1.metric("Retrieved Documents", retrieval["result_count"])
+                c2.metric("Query Preprocessing", f'{retrieval["preprocessing_time"] * 1000:.4f} ms')
+                c3.metric("Retrieval Time", f'{retrieval["retrieval_time"] * 1000:.4f} ms')
+                c4.metric("Total Search Time", f'{retrieval["total_search_time"] * 1000:.4f} ms')
+                st.subheader("Query Term Postings")
+                if retrieval["term_postings"]:
+                    st.dataframe(pd.DataFrame([
+                        dict(p, **{"Postings List": ", ".join(map(str, p["Postings List"]))})
+                        for p in retrieval["term_postings"]
+                    ]), hide_index=True, width="stretch")
+                if not retrieval["query_tokens"]:
+                    st.warning("No searchable terms remain after preprocessing.")
+                elif not retrieval["results"]:
+                    st.info("No matching documents found.")
+                else:
+                    st.subheader("Retrieved Documents")
+                    rows = []
+                    for rank, match in enumerate(retrieval["results"], 1):
+                        doc = index_document_map[match["Document ID"]]
+                        rows.append({"Rank": rank, "Document ID": doc["doc_id"], "Filename": doc["filename"], "Category": doc["category"], "Matched Terms": ", ".join(match["Matched Terms"]), "Matched Term Count": match["Matched Term Count"], "Total Term Frequency": match["Total Term Frequency"]})
+                    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+                    selected_match = st.selectbox("View a retrieved document", retrieval["document_ids"], format_func=lambda doc_id: f'{doc_id:02d} - {index_document_map[doc_id]["filename"]}', key="retrieved_document")
+                    st.text_area("Retrieved document text", index_document_map[selected_match]["text"], height=300, disabled=True)
+                st.caption("Results are ordered by matched-term coverage, then total term frequency, then document ID. This is not TF-IDF or BM25 ranking. Retrieval time includes postings inspection and ordering, but excludes UI rendering.")
