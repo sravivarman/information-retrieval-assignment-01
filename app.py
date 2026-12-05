@@ -9,6 +9,10 @@ from document_loader import (
     extract_text
 )
 
+from preprocessing import (
+    preprocess_corpus,
+    preprocessing_trace
+)
 
 st.set_page_config(
     page_title="Information Retrieval System",
@@ -34,6 +38,8 @@ if "errors" not in st.session_state:
 if "extraction_time" not in st.session_state:
     st.session_state.extraction_time = 0.0
 
+if "preprocessing_result" not in st.session_state:
+    st.session_state.preprocessing_result = None
 
 # ----------------------------------------
 # Dataset input
@@ -66,6 +72,8 @@ if source == "Existing Dataset":
 
             st.session_state.documents = documents
             st.session_state.errors = errors
+            st.session_state.preprocessing_result = None
+
 
             st.session_state.extraction_time = (
                 perf_counter() - start
@@ -126,6 +134,7 @@ else:
 
         st.session_state.documents = documents
         st.session_state.errors = errors
+        st.session_state.preprocessing_result = None
 
         st.session_state.extraction_time = (
             perf_counter() - start
@@ -137,6 +146,7 @@ if st.sidebar.button("Clear Dataset"):
     st.session_state.documents = []
     st.session_state.errors = []
     st.session_state.extraction_time = 0.0
+    st.session_state.preprocessing_result = None
 
 
 documents = st.session_state.documents
@@ -209,9 +219,10 @@ else:
 # Document inventory
 # ----------------------------------------
 
-overview_tab, viewer_tab = st.tabs([
+overview_tab, viewer_tab, preprocessing_tab = st.tabs([
     "Document Inventory",
-    "Document Viewer"
+    "Document Viewer",
+    "Text Preprocessing"
 ])
 
 
@@ -332,3 +343,477 @@ with viewer_tab:
         height=400,
         disabled=True
     )
+
+
+# ----------------------------------------
+# Text preprocessing
+# ----------------------------------------
+
+with preprocessing_tab:
+
+    st.header("Text Preprocessing")
+
+    st.markdown(
+        "Configure preprocessing operations and "
+        "observe their impact on the document collection."
+    )
+
+    st.subheader("Preprocessing Configuration")
+
+    with st.form("preprocessing_configuration"):
+
+        left, right = st.columns(2)
+
+        with left:
+
+            lowercase = st.checkbox(
+                "Lowercase normalization",
+                value=True
+            )
+
+            stopword_removal = st.checkbox(
+                "Remove stop words",
+                value=True
+            )
+
+            numeric_removal = st.checkbox(
+                "Remove numerical tokens",
+                value=False
+            )
+
+        with right:
+
+            hyphen_mode = st.selectbox(
+                "Hyphen handling",
+                ["preserve", "split", "merge"],
+                format_func=str.capitalize
+            )
+
+            morphology = st.selectbox(
+                "Morphological normalization",
+                ["none", "stemming", "lemmatization"],
+                format_func=str.capitalize
+            )
+
+        st.caption(
+            "Unicode normalization and tokenization "
+            "are always applied."
+        )
+
+        run_preprocessing = st.form_submit_button(
+            "Preprocess Corpus",
+            type="primary"
+        )
+
+    options = {
+        "lowercase": lowercase,
+        "stopword_removal": stopword_removal,
+        "hyphen_mode": hyphen_mode,
+        "numeric_removal": numeric_removal,
+        "morphology": morphology
+    }
+
+    if run_preprocessing:
+
+        st.session_state.preprocessing_result = None
+
+        try:
+
+            with st.spinner("Preprocessing documents..."):
+
+                result = preprocess_corpus(
+                    documents,
+                    **options
+                )
+
+                st.session_state.preprocessing_result = result
+
+        except LookupError:
+
+            st.error(
+                "Required NLTK resources are missing. "
+                "Install stopwords and wordnet."
+            )
+
+        except Exception as error:
+
+            st.error(f"Preprocessing failed: {error}")
+
+    result = st.session_state.preprocessing_result
+
+    if result is None:
+
+        st.info(
+            "Configure the preprocessing options "
+            "and click Preprocess Corpus."
+        )
+
+    else:
+
+        st.success(
+            f'Preprocessing completed for '
+            f'{len(result["documents"])} documents.'
+        )
+
+        # ----------------------------------------
+        # Applied configuration
+        # ----------------------------------------
+
+        with st.expander("Applied Configuration"):
+
+            applied = result["options"]
+
+            configuration = pd.DataFrame([
+                {
+                    "Operation": "Unicode normalization",
+                    "Setting": "Enabled"
+                },
+                {
+                    "Operation": "Tokenization",
+                    "Setting": "Enabled"
+                },
+                {
+                    "Operation": "Lowercase normalization",
+                    "Setting": (
+                        "Enabled"
+                        if applied["lowercase"]
+                        else "Disabled"
+                    )
+                },
+                {
+                    "Operation": "Stop-word removal",
+                    "Setting": (
+                        "Enabled"
+                        if applied["stopword_removal"]
+                        else "Disabled"
+                    )
+                },
+                {
+                    "Operation": "Hyphen handling",
+                    "Setting": applied["hyphen_mode"]
+                },
+                {
+                    "Operation": "Numerical token removal",
+                    "Setting": (
+                        "Enabled"
+                        if applied["numeric_removal"]
+                        else "Disabled"
+                    )
+                },
+                {
+                    "Operation": "Morphological normalization",
+                    "Setting": applied["morphology"]
+                }
+            ])
+
+            st.dataframe(
+                configuration,
+                hide_index=True,
+                width="stretch"
+            )
+
+        # ----------------------------------------
+        # Corpus statistics
+        # ----------------------------------------
+
+        st.subheader("Corpus Preprocessing Statistics")
+
+        c1, c2, c3, c4 = st.columns(4)
+
+        c1.metric(
+            "Original Tokens",
+            f'{result["original_tokens"]:,}'
+        )
+
+        c2.metric(
+            "Processed Tokens",
+            f'{result["processed_tokens"]:,}'
+        )
+
+        c3.metric(
+            "Original Vocabulary",
+            f'{result["original_vocabulary"]:,}'
+        )
+
+        c4.metric(
+            "Processed Vocabulary",
+            f'{result["processed_vocabulary"]:,}'
+        )
+
+        c1, c2, c3 = st.columns(3)
+
+        c1.metric(
+            "Token Reduction",
+            f'{result["token_reduction"]:.2f}%'
+        )
+
+        c2.metric(
+            "Vocabulary Reduction",
+            f'{result["vocabulary_reduction"]:.2f}%'
+        )
+
+        c3.metric(
+            "Processing Time",
+            f'{result["processing_time"]:.3f} s'
+        )
+
+        # ----------------------------------------
+        # Before and after comparison
+        # ----------------------------------------
+
+        st.subheader("Before and After Comparison")
+
+        comparison = pd.DataFrame([
+            {
+                "Measure": "Total tokens",
+                "Before": result["original_tokens"],
+                "After": result["processed_tokens"]
+            },
+            {
+                "Measure": "Vocabulary size",
+                "Before": result["original_vocabulary"],
+                "After": result["processed_vocabulary"]
+            }
+        ])
+
+        st.dataframe(
+            comparison,
+            hide_index=True,
+            width="stretch"
+        )
+
+        left, right = st.columns(2)
+
+        with left:
+
+            st.markdown("**Token Count Comparison**")
+
+            token_chart = pd.DataFrame({
+                "Stage": ["Before", "After"],
+                "Tokens": [
+                    result["original_tokens"],
+                    result["processed_tokens"]
+                ]
+            })
+
+            st.bar_chart(
+                token_chart,
+                x="Stage",
+                y="Tokens",
+                sort=False
+            )
+
+        with right:
+
+            st.markdown("**Vocabulary Size Comparison**")
+
+            vocabulary_chart = pd.DataFrame({
+                "Stage": ["Before", "After"],
+                "Vocabulary": [
+                    result["original_vocabulary"],
+                    result["processed_vocabulary"]
+                ]
+            })
+
+            st.bar_chart(
+                vocabulary_chart,
+                x="Stage",
+                y="Vocabulary",
+                sort=False
+            )
+
+        # ----------------------------------------
+        # Term frequencies
+        # ----------------------------------------
+
+        st.subheader("Most Frequent Terms")
+
+        top_n = st.slider(
+            "Number of frequent terms",
+            min_value=5,
+            max_value=30,
+            value=15,
+            step=5
+        )
+
+        original_frequency = pd.DataFrame(
+            result["original_frequencies"].most_common(top_n),
+            columns=["Term", "Frequency"]
+        )
+
+        processed_frequency = pd.DataFrame(
+            result["processed_frequencies"].most_common(top_n),
+            columns=["Term", "Frequency"]
+        )
+
+        left, right = st.columns(2)
+
+        with left:
+
+            st.markdown("**Before Preprocessing**")
+
+            st.bar_chart(
+                original_frequency,
+                x="Term",
+                y="Frequency",
+                horizontal=True,
+                sort=False
+            )
+
+            st.dataframe(
+                original_frequency,
+                hide_index=True,
+                width="stretch"
+            )
+
+        with right:
+
+            st.markdown("**After Preprocessing**")
+
+            st.bar_chart(
+                processed_frequency,
+                x="Term",
+                y="Frequency",
+                horizontal=True,
+                sort=False
+            )
+
+            st.dataframe(
+                processed_frequency,
+                hide_index=True,
+                width="stretch"
+            )
+
+        # ----------------------------------------
+        # Document-wise statistics
+        # ----------------------------------------
+
+        st.subheader(
+            "Document-wise Preprocessing Statistics"
+        )
+
+        statistics = pd.DataFrame(
+            result["document_statistics"]
+        )
+
+        st.dataframe(
+            statistics,
+            hide_index=True,
+            width="stretch"
+        )
+
+        # ----------------------------------------
+        # Intermediate preprocessing stages
+        # ----------------------------------------
+
+        st.subheader(
+            "Intermediate Preprocessing Stages"
+        )
+
+        st.caption(
+            "Inspect how individual preprocessing operations "
+            "transform a selected document."
+        )
+
+        trace_document_map = {
+            document["doc_id"]: document
+            for document in documents
+        }
+
+        trace_id = st.selectbox(
+            "Select document for preprocessing inspection",
+            options=list(trace_document_map),
+            format_func=lambda doc_id: (
+                f'{doc_id:02d} - '
+                f'{trace_document_map[doc_id]["filename"]}'
+            )
+        )
+
+        trace_document = trace_document_map[trace_id]
+
+        sample_length = st.select_slider(
+            "Characters to inspect",
+            options=[250, 500, 1000, 2000, 5000],
+            value=500
+        )
+
+        sample_text = trace_document["text"][:sample_length]
+
+        st.markdown("**Original Text Sample**")
+
+        st.text_area(
+            "Original text",
+            value=sample_text,
+            height=180,
+            disabled=True,
+            label_visibility="collapsed"
+        )
+
+        stages = preprocessing_trace(
+            sample_text,
+            **result["options"]
+        )
+
+        stage_statistics = pd.DataFrame([
+            {
+                "Stage": stage,
+                "Tokens": len(tokens),
+                "Vocabulary": len(set(tokens))
+            }
+            for stage, tokens in stages.items()
+        ])
+
+        st.dataframe(
+            stage_statistics,
+            hide_index=True,
+            width="stretch"
+        )
+
+        for stage, tokens in stages.items():
+
+            with st.expander(stage):
+
+                st.write(
+                    f"Tokens: {len(tokens):,} | "
+                    f"Vocabulary: {len(set(tokens)):,}"
+                )
+
+                st.code(
+                    " | ".join(tokens),
+                    language=None,
+                    wrap_lines=True
+                )
+
+        # ----------------------------------------
+        # Observations
+        # ----------------------------------------
+
+        st.subheader("Preprocessing Observations")
+
+        st.markdown(
+            f"""
+            - Original corpus contains
+              **{result['original_tokens']:,} tokens**.
+
+            - After preprocessing, the corpus contains
+              **{result['processed_tokens']:,} tokens**.
+
+            - Token reduction:
+              **{result['token_reduction']:.2f}%**.
+
+            - Vocabulary reduction:
+              **{result['vocabulary_reduction']:.2f}%**.
+
+            - Selected morphological normalization:
+              **{result['options']['morphology'].capitalize()}**.
+
+            - Processing time:
+              **{result['processing_time']:.3f} seconds**.
+            """
+        )
+
+        st.info(
+            "Vocabulary reduction alone does not establish "
+            "better retrieval effectiveness. Retrieval quality "
+            "will be evaluated using relevance-based experiments."
+        )
