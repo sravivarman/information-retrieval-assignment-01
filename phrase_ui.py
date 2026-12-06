@@ -22,10 +22,13 @@ def render_phrase_retrieval(documents):
             sig.update(len(raw).to_bytes(8, 'big')); sig.update(raw)
     signature = sig.hexdigest()
     if st.session_state.get('phrase_signature') != signature:
+        selected_query = st.session_state.get('phrase_query')
         reset_phrase_state()
         st.session_state.phrase_signature = signature
         st.session_state.phrase_indexes = None
         st.session_state.phrase_results = None
+        if selected_query is not None:
+            st.session_state.phrase_query = selected_query
     if st.button('Build Phrase Indexes', key='phrase_build'):
         st.session_state.phrase_results = None
         st.session_state.phrase_analysis = None

@@ -2,6 +2,7 @@ import streamlit as st
 import pandas as pd
 from evaluation_ui import render_evaluation
 from phrase_ui import render_phrase_retrieval, reset_phrase_state
+from dictionary_ui import render_dictionary_search, reset_dictionary_state
 
 from pathlib import Path
 from time import perf_counter
@@ -86,6 +87,7 @@ if source == "Existing Dataset":
             documents, errors = load_dataset()
 
             reset_phrase_state()
+            reset_dictionary_state()
             st.session_state.documents = documents
             st.session_state.errors = errors
             st.session_state.preprocessing_result = None
@@ -151,6 +153,7 @@ else:
                     })
 
         reset_phrase_state()
+        reset_dictionary_state()
         st.session_state.documents = documents
         st.session_state.errors = errors
         st.session_state.preprocessing_result = None
@@ -165,6 +168,7 @@ else:
 if st.sidebar.button("Clear Dataset"):
 
     reset_phrase_state()
+    reset_dictionary_state()
     st.session_state.documents = []
     st.session_state.errors = []
     st.session_state.extraction_time = 0.0
@@ -244,13 +248,14 @@ else:
 # Document inventory
 # ----------------------------------------
 
-overview_tab, viewer_tab, preprocessing_tab, index_tab, evaluation_tab, phrase_tab = st.tabs([
+overview_tab, viewer_tab, preprocessing_tab, index_tab, evaluation_tab, phrase_tab, dictionary_tab = st.tabs([
     "Document Inventory",
     "Document Viewer",
     "Text Preprocessing",
     "Inverted Index & Retrieval",
     "Retrieval Evaluation",
-    "Phrase Retrieval"
+    "Phrase Retrieval",
+    "Dictionary Search"
 ])
 
 
@@ -445,6 +450,7 @@ with preprocessing_tab:
 
         st.session_state.preprocessing_result = None
         st.session_state.inverted_index_result = None
+        reset_dictionary_state()
         st.session_state.retrieval_result = None
 
         try:
@@ -981,3 +987,6 @@ with evaluation_tab:
 
 with phrase_tab:
     render_phrase_retrieval(documents)
+
+with dictionary_tab:
+    render_dictionary_search(documents)
