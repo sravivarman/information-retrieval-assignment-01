@@ -70,6 +70,11 @@ def save_judgments(sig, judgments):
 
 def render_evaluation(documents):
     st.header('Retrieval Quality Evaluation')
+    mode = st.radio('Evaluation workflow', ['Full-Collection Evaluation', 'Pooled Evaluation'],
+                    horizontal=True)
+    if mode == 'Pooled Evaluation':
+        render_pooled_evaluation(documents)
+        return
     st.caption('Independent binary relevance assessment followed by eight preprocessing experiments.')
     sig = collection_signature(documents)
     ids = {d['doc_id'] for d in documents}
@@ -243,3 +248,246 @@ def render_evaluation(documents):
         st.dataframe(details, hide_index=True, width='stretch')
         st.download_button('Download summary CSV', summary.to_csv(index=False), 'evaluation_summary.csv', 'text/csv')
         st.download_button('Download query results CSV', details.to_csv(index=False), 'evaluation_details.csv', 'text/csv')
+
+POOL_PATH = SAVE_PATH.with_name('pooled_evaluation.json')
+
+
+def pool_protocol(query_ids, mode='AND', depth=10):
+    from evaluation import preprocessing_configurations
+
+    selected = set(query_ids)
+    queries = [dict(query_id=qid, query=text, need=need)
+               for qid, text, need in QUERIES if qid in selected]
+    if (not queries or selected != {q['query_id'] for q in queries}
+            or mode not in ('AND', 'OR') or type(depth) is not int or not 10 <= depth <= 65):
+        raise ValueError('Invalid experiment protocol.')
+    return dict(queries=queries, mode=mode, depth=depth, cutoff=10, repetitions=3,
+                configurations=[list(config) for config in preprocessing_configurations()])
+
+
+def decode_pool(raw, signature, ids):
+    from evaluation import pool_membership
+
+    data = json.loads(raw)
+    if data['version'] != 1 or data['signature'] != signature:
+        raise ValueError('Unsupported schema or mismatched collection.')
+    protocol = data['protocol']
+    qids = [q['query_id'] for q in protocol['queries']]
+    if protocol != pool_protocol(qids, protocol['mode'], protocol['depth']):
+        raise ValueError('Unsupported protocol or changed query definitions.')
+    expected = {(q, config[0]) for q in qids for config in protocol['configurations']}
+    seen = set()
+    for run in data['runs']:
+        key = run['query_id'], run['configuration']
+        ranked = run['ids']
+        if (key not in expected or key in seen or not isinstance(ranked, list)
+                or any(type(doc) is not int or doc not in ids for doc in ranked)
+                or len(set(ranked)) != len(ranked)
+                or type(run['retrieved_count']) is not int
+                or not 0 <= run['retrieved_count'] <= len(ids)
+                or len(ranked) != min(protocol['depth'], run['retrieved_count'])
+                or not isinstance(run['tokens'], list)
+                or any(not isinstance(token, str) for token in run['tokens'])):
+            raise ValueError('Invalid frozen ranking.')
+        seen.add(key)
+    if seen != expected or data['pools'] != pool_membership(data['runs']):
+        raise ValueError('Pool provenance does not match the frozen rankings.')
+    for qid, labels in data['judgments'].items():
+        if qid not in data['pools'] or any(
+            doc not in data['pools'][qid] or label not in ('Relevant', 'Not relevant')
+            for doc, label in labels.items()
+        ):
+            raise ValueError('Invalid pooled judgment.')
+    return data
+
+
+def save_pool(data, path=None):
+    path = POOL_PATH if path is None else path
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent,
+                                         delete=False) as handle:
+            temporary = handle.name
+            json.dump(data, handle, indent=2)
+        os.replace(temporary, path)
+    finally:
+        if temporary and os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def pool_csv(label, rows):
+    st.download_button(label, pd.DataFrame(rows).to_csv(index=False),
+                       label.lower().replace(' ', '_') + '.csv', 'text/csv')
+
+
+def render_pooled_evaluation(documents):
+    import platform
+    from itertools import combinations
+    from evaluation import POOL_QUERY_IDS, build_pools, pool_membership, score_pools
+
+    if not documents:
+        st.info('Load documents first.')
+        return
+    signature = collection_signature(documents)
+    docmap = {d['doc_id']: d for d in documents}
+    state = st.session_state
+    if state.get('pool_signature') != signature:
+        state.pool_signature = signature
+        state.pool_data = None
+    data = state.pool_data
+    with st.expander('Start or restore an experiment', expanded=data is None):
+        custom = st.checkbox('Configure a new experiment')
+        qids = st.multiselect('Queries', [q[0] for q in QUERIES],
+                              default=list(POOL_QUERY_IDS)) if custom else POOL_QUERY_IDS
+        mode = st.radio('Pool retrieval mode', ['AND', 'OR']) if custom else 'AND'
+        depth = st.number_input('Pool depth', 10, 65, 10) if custom else 10
+        st.caption('Default protocol uses ten queries, AND, pool depth 10, cutoff 10, and E01–E08.')
+        replace = st.checkbox('Replace the active session experiment (export it first to keep a copy)')
+        if st.button('Generate relevance pools', disabled=data is not None and not replace):
+            try:
+                protocol = pool_protocol(qids, mode, depth)
+                with st.spinner('Building and timing all eight configurations…'):
+                    runs, performance = build_pools(documents, protocol['queries'], mode, depth)
+                state.pool_data = data = dict(version=1, signature=signature, protocol=protocol,
+                    runs=runs, pools=pool_membership(runs), judgments={}, performance=performance,
+                    environment=platform.platform(), python=platform.python_version())
+            except ValueError as exc:
+                st.error(str(exc))
+        upload = st.file_uploader('Pooled assessment JSON', type=['json'])
+        if st.button('Restore pooled assessment', disabled=data is not None and not replace):
+            try:
+                raw = upload.getvalue() if upload else POOL_PATH.read_bytes()
+                state.pool_data = data = decode_pool(raw, signature, docmap)
+            except (ValueError, KeyError, TypeError, AttributeError, OSError) as exc:
+                st.error(f'Could not restore assessment: {exc}')
+    if data is None:
+        return
+    pools, judgments, runs = data['pools'], data['judgments'], data['runs']
+    protocol = data['protocol']
+    total = sum(map(len, pools.values()))
+    assessed = sum(map(len, judgments.values()))
+    st.write(f"{len(pools)} queries · 8 configurations · {len(runs)} retrieval runs · {total} pooled pairs")
+    baseline = len(pools)*len(documents)
+    st.caption(f'{baseline-total} fewer assessments than full collection ({1-total/baseline:.1%} reduction). '
+               f'{sum(not r["ids"] for r in runs)} empty ranked lists and '
+               f'{sum(not p for p in pools.values())} empty pools.')
+    st.progress(assessed/total if total else 1.0, text=f'{assessed}/{total} pooled documents assessed')
+    with st.expander('Pool statistics and provenance'):
+        st.dataframe([dict(query=q, pool_size=len(pool)) for q, pool in pools.items()])
+        st.dataframe([dict(query=r['query_id'], configuration=r['configuration'],
+                           retrieved=r['retrieved_count'], pooled=len(r['ids'])) for r in runs])
+        overlap = []
+        for q in pools:
+            lists = {r['configuration']: set(r['ids']) for r in runs if r['query_id'] == q}
+            for left, right in combinations(lists, 2):
+                intersection = lists[left] & lists[right]
+                union = lists[left] | lists[right]
+                overlap.append(dict(query=q, left=left, right=right, shared=len(intersection),
+                                    jaccard=len(intersection)/len(union) if union else None))
+        st.dataframe(overlap)
+        pool_csv('Download pool provenance', [dict(query=q, document=doc, configuration=code,
+                 rank=rank, mode=protocol['mode'], depth=protocol['depth'])
+                 for q, pool in pools.items() for doc, sources in pool.items()
+                 for code, rank in sources.items()])
+
+    definitions = {q['query_id']: q for q in protocol['queries']}
+    qid = st.selectbox('Pooled query', list(definitions))
+    st.write(f"{qid} · {definitions[qid]['query']}")
+    st.write(definitions[qid]['need'])
+    pool = pools[qid]
+    labels = judgments.setdefault(qid, {})
+    relevant = sum(label == 'Relevant' for label in labels.values())
+    percent = len(labels)/len(pool) if pool else 1
+    st.caption(f'{len(pool)} pooled · {len(labels)} assessed · {relevant} relevant · '
+               f'{len(labels)-relevant} not relevant · {len(pool)-len(labels)} unjudged · {percent:.0%} complete')
+    scope = st.radio('Pooled document filter', ['All', 'Unjudged', 'Relevant', 'Not relevant'],
+                     key='pool_scope')
+    visible = [doc for doc in sorted(pool, key=int)
+               if scope == 'All' or labels.get(doc, 'Unjudged') == scope]
+    nav = f'pool_nav_{signature[:12]}_{qid}'
+    if visible:
+        if state.get(nav) not in visible:
+            state[nav] = visible[0]
+
+        def move(delta):
+            position = visible.index(state[nav])
+            state[nav] = visible[max(0, min(len(visible)-1, position+delta))]
+
+        def next_unjudged():
+            state.pool_scope = 'Unjudged'
+            state[nav] = next(doc for doc in sorted(pool, key=int) if doc not in labels)
+
+        st.button('Next unjudged pooled document', on_click=next_unjudged,
+                  disabled=len(labels) == len(pool))
+        left, right = st.columns(2)
+        left.button('Previous pooled document', on_click=move, args=(-1,))
+        right.button('Next pooled document', on_click=move, args=(1,))
+        doc = st.selectbox('Pooled document', visible, key=nav,
+                           format_func=lambda item: docmap[int(item)]['filename'])
+        record = docmap[int(doc)]
+        st.write(f"{record['filename']} · {record.get('category', '')} · {record.get('format', '')}")
+        st.text(record['text'][:1500])
+        pattern = re.compile('|'.join(re.escape(t) for t in definitions[qid]['query'].split()),
+                             re.IGNORECASE)
+        from itertools import islice
+        for match in islice(pattern.finditer(record['text']), 8):
+            st.text(record['text'][max(0, match.start()-80):match.start()] + ' >>> ' +
+                    match.group() + ' <<< ' + record['text'][match.end():match.end()+80])
+        with st.expander('Complete extracted text'):
+            st.text_area('Pooled document text', record['text'], disabled=True, key=f'pool_text_{doc}')
+        for column, label in zip(st.columns(3), ['Relevant', 'Not relevant', 'Clear judgment']):
+            if column.button(label, key=f'pool_mark_{label}'):
+                if label == 'Clear judgment':
+                    labels.pop(doc, None)
+                else:
+                    labels[doc] = label
+                st.rerun()
+    else:
+        st.info('No pooled documents match this filter.')
+
+    st.download_button('Download pooled assessment JSON', json.dumps(data, indent=2),
+                       'pooled_evaluation.json', 'application/json')
+    overwrite = st.checkbox('Confirm replacement of the existing local pooled save')
+    if st.button('Save pooled progress', disabled=POOL_PATH.exists() and not overwrite):
+        try:
+            save_pool(data)
+            st.success('Pooled assessment saved.')
+        except OSError as exc:
+            st.error(str(exc))
+    pool_csv('Download pooled judgments', [dict(query=q, document=doc,
+             judgment=judgments.get(q, {}).get(doc, 'Unjudged'))
+             for q, pool in pools.items() for doc in pool])
+
+    st.subheader('Preprocessing and performance')
+    st.caption(f"Python {data.get('python', 'unknown')} · {data.get('environment', 'unknown')}. "
+               'One excluded warm-up per configuration, then three runs with caches retained. '
+               'Query timings are medians of run-level query means.')
+    st.dataframe(data.get('performance', []))
+    pool_csv('Download performance measurements', data.get('performance', []))
+    complete = assessed == total
+    if st.checkbox('Show pooled effectiveness evaluation', disabled=not complete) and complete:
+        try:
+            summary, details = score_pools(runs, pools, judgments)
+        except ValueError as exc:
+            st.error(str(exc))
+        else:
+            zero = [q for q in pools if 'Relevant' not in judgments.get(q, {}).values()]
+            st.caption('Zero-relevant pools: ' + (', '.join(zero) if zero else 'none'))
+            st.dataframe(summary)
+            st.bar_chart(pd.DataFrame(summary), x='configuration', y=['p5', 'p10', 'mrr10'])
+            st.dataframe(details)
+            pool_csv('Download pooled effectiveness', summary)
+            pool_csv('Download pooled query results', details)
+    st.subheader('Stemming versus lemmatization')
+    st.caption('WordNet uses heuristic part-of-speech selection. Vocabulary size alone does not measure effectiveness.')
+    codes = {'E04', 'E05', 'E06'}
+    morphology = [row for row in data.get('performance', []) if row['configuration'] in codes]
+    if complete and 'summary' in locals():
+        metrics = {row['configuration']: row for row in summary}
+        morphology = [dict(row, **{k: v for k, v in metrics[row['configuration']].items()
+                                  if k not in row}) for row in morphology]
+        st.dataframe(pd.DataFrame([row for row in details if row['configuration'] in codes])
+                     .pivot(index='query_id', columns='configuration',
+                            values=['p5', 'p10', 'recall10', 'f1_10', 'ap10', 'rr10']))
+    st.dataframe(morphology)
+    pool_csv('Download morphology comparison', morphology)

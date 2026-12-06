@@ -73,3 +73,20 @@ Try `comput*`, `*verter`, `trans*ion`, or `wom?n`. Wildcard clauses use Unicode 
 Enter a single term for spelling correction, choose an edit-distance limit, and explicitly select a suggestion to retrieve its documents. A safe length fallback covers short terms and other queries for which an edit could destroy every shared gram.
 
 **Run Tolerant Retrieval Experiments** runs ten wildcard and ten spelling workloads, checks their results against exhaustive vocabulary scans, and displays timings in nanoseconds. Each reported query timing is the median of three runs. Exhaustive validation, rendering and CSV generation are excluded. Downloads are generated in memory.
+
+## Pooled evaluation
+
+Load the supplied collection and open **Retrieval Evaluation → Pooled Evaluation**.
+Select **Generate relevance pools** to freeze the ten-query AND experiment across E01–E08.
+The pool combines each configuration's top ten results. Pool provenance is available
+separately from the assessment view. Review each query's information need and pooled
+documents, then mark each document relevant or not relevant.
+
+Use **Save pooled progress** or download the assessment JSON before leaving. Restore
+from the local save or upload a backup. The separate versioned save supports incomplete
+assessments. The existing full-collection judgment file is independent.
+
+After completing the pool judgments, run the effectiveness comparison. Precision uses
+fixed cutoffs. Recall, F1 and AP are pool-relative at rank ten and are undefined when
+the pool contains no relevant document. Precision and reciprocal rank are zero for
+those pools. Construction and search timings exclude assessment and rendering.
