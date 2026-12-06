@@ -1,0 +1,108 @@
+import hashlib
+import pandas as pd
+import streamlit as st
+from phrase_retrieval import (build_phrase_indexes, compare_phrase, discover_false_positive,
+                              run_phrase_experiments, index_statistics)
+
+
+def reset_phrase_state():
+    """Reset before rendering, including when an empty dataset stops the app."""
+    for key in list(st.session_state):
+        if key.startswith('phrase_'):
+            del st.session_state[key]
+
+
+def render_phrase_retrieval(documents):
+    st.header('Biword and Positional Phrase Retrieval')
+    st.caption('Lowercase token sequences; stop words, numbers and hyphenated terms retained. Exact means contiguous normalized tokens, not exact raw characters. Extraction boundaries and punctuation are not preserved.')
+    sig = hashlib.sha256()
+    for d in documents:
+        for value in (str(d['doc_id']), d['filename'], d['text']):
+            raw = value.encode('utf-8')
+            sig.update(len(raw).to_bytes(8, 'big')); sig.update(raw)
+    signature = sig.hexdigest()
+    if st.session_state.get('phrase_signature') != signature:
+        reset_phrase_state()
+        st.session_state.phrase_signature = signature
+        st.session_state.phrase_indexes = None
+        st.session_state.phrase_results = None
+    if st.button('Build Phrase Indexes', key='phrase_build'):
+        st.session_state.phrase_results = None
+        st.session_state.phrase_experiments = None
+        with st.spinner('Building phrase indexes...'):
+            st.session_state.phrase_indexes = build_phrase_indexes(documents)
+    idx = st.session_state.phrase_indexes
+    if idx is None:
+        st.info('Build both indexes to begin. No separate preprocessing run is required.')
+        return
+    docmap = {d['doc_id']:d for d in documents}
+    st.subheader('Index Statistics')
+    st.dataframe(pd.DataFrame([
+        {'Index':'Biword','Dictionary entries':len(idx['biword']), 'Document postings':sum(map(len,idx['biword'].values())), 'Construction time (s)':idx['biword_time']},
+        {'Index':'Positional','Dictionary entries':len(idx['positional']), 'Document postings':sum(map(len,idx['positional'].values())), 'Construction time (s)':idx['positional_time']}
+    ]), hide_index=True)
+    st.write(f"Shared tokenization time: {idx['token_time']:.6f} s; indexed documents: {len(idx['sequences'])}; token positions: {sum(map(len,idx['sequences'].values())):,}")
+    stats = index_statistics(idx)
+    st.write(f"Biword occurrences: {stats['biword_occurrences']:,}; stored positions: {stats['stored_positions']:,}.")
+    st.subheader('All Phrase Experiments')
+    if st.button('Run All Phrase Experiments', key='phrase_run_all'):
+        with st.spinner('Running repeated phrase experiments...'):
+            st.session_state.phrase_experiments = run_phrase_experiments(idx)
+    if st.session_state.get('phrase_experiments') is not None:
+        rows, timings = st.session_state.phrase_experiments
+        table = pd.DataFrame(rows)
+        st.dataframe(table, hide_index=True)
+        st.download_button('Download phrase experiments CSV', table.to_csv(index=False),
+                           'phrase_experiments.csv', 'text/csv', key='phrase_export')
+        st.caption('30 repetitions after one warm-up per query/method; mean and median exclude query tokenization, extraction, index construction and UI rendering. Empty retrieved-set precision and empty reference-set recall are undefined (blank); F1 is blank only when both sets are empty.')
+        st.info('Biword intersection requires each adjacent pair somewhere in a document. Positional retrieval additionally aligns every term at consecutive offsets. Direct token scanning supplies independent exact-match ground truth. These are phrase accuracy metrics, not semantic relevance judgments.')
+    st.subheader('Phrase Query Comparison')
+    if st.button('Find an actual biword false-positive example', key='phrase_discover'):
+        candidate = discover_false_positive(idx)
+        if candidate:
+            st.session_state.phrase_query = candidate
+        else:
+            st.warning('No example found within the search limit.')
+    with st.form('phrase_form'):
+        query = st.text_input('Phrase query', value='power electronic converters', key='phrase_query')
+        run = st.form_submit_button('Compare Phrase Retrieval')
+    if run:
+        st.session_state.phrase_results = None
+        try:
+            st.session_state.phrase_results = (query, compare_phrase(idx, query))
+        except ValueError as exc:
+            st.warning(str(exc))
+    if st.session_state.phrase_results is None:
+        return
+    executed, r = st.session_state.phrase_results
+    st.write('Executed phrase:', executed)
+    st.write('Normalized query tokens:', r['tokens'])
+    if len(r['tokens']) == 1:
+        st.caption('Single-term candidate lookup uses the companion positional term dictionary; no biword exists for one token.')
+    st.dataframe(pd.DataFrame([
+        {'Method':'Biword', 'Retrieved':len(r['biword']), 'Time (ms)':1000*r['biword_time'], **r['biword_scores']},
+        {'Method':'Positional', 'Retrieved':len(r['positional']), 'Time (ms)':1000*r['positional_time'], **r['positional_scores']},
+        {'Method':'Direct token scan', 'Retrieved':len(r['direct']), 'Time (ms)':1000*r['direct_time']}
+    ]), hide_index=True)
+    if r['positional'] == r['direct']:
+        st.success('Positional matches and positions agree exactly with direct token scanning.')
+    else:
+        st.error('Positional verification mismatch.')
+    st.subheader('Biword Postings')
+    pairs = list(zip(r['tokens'], r['tokens'][1:]))
+    st.dataframe(pd.DataFrame([{'Biword':' '.join(pair),'Postings':sorted(idx['biword'].get(pair,set()))} for pair in pairs]), hide_index=True)
+    st.subheader('Positional Postings')
+    term = st.selectbox('Inspect normalized query term', list(dict.fromkeys(r['tokens'])), key='phrase_term')
+    st.dataframe(pd.DataFrame([{'Document ID':d,'Filename':docmap[d]['filename'],'Positions (zero-based, first 50)':p[:50],'Frequency':len(p)} for d,p in sorted(idx['positional'].get(term,{}).items())]), hide_index=True)
+    st.subheader('Retrieved Documents and False Positives')
+    st.dataframe(pd.DataFrame([{'Document ID':d,'Filename':docmap[d]['filename'],'Biword candidate':d in r['biword'],'Exact phrase':d in r['direct'],'Phrase start positions (first 50)':r['direct'].get(d,[])[:50]} for d in sorted(set(r['biword']) | set(r['positional']) | set(r['direct']))]), hide_index=True)
+    if r['false_positives']:
+        st.warning(f"{len(r['false_positives'])} biword false positive(s): separate query pairs occur without the complete contiguous phrase.")
+        d = st.selectbox('Inspect false-positive document',r['false_positives'],format_func=lambda d:docmap[d]['filename'],key='phrase_fp')
+        seq = idx['sequences'][d]
+        for pair in dict.fromkeys(pairs):
+            positions = [i for i in range(len(seq)-1) if tuple(seq[i:i+2])==pair]
+            st.write(f"{' '.join(pair)}: {positions[:20]} (first 20 positions)")
+    else:
+        st.info('No biword false positives for this query.')
+    st.caption('Precision, recall and F1 measure exact normalized phrase matching against direct scanning. Empty retrieved-set precision and empty reference-set recall are undefined (blank); F1 is blank only when both sets are empty. Interactive times are single-run; use Run All Phrase Experiments for repeated measurements.')

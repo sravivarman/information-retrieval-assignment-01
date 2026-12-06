@@ -1,0 +1,63 @@
+Actual repository verification on local Windows PC, Python 3.14.7 (tags/v3.14.7:823f032, Aug  5 2026, 10:51:32) [MSC v.1944 64 bit (AMD64)]
+
+COMMAND: python -B run_module05.py
+Loaded 65 documents in 45.582s
+{
+  "document_count": 65,
+  "phrase_token_count": 818000,
+  "biword_vocabulary": 375011,
+  "biword_postings": 480443,
+  "biword_occurrences": 817935,
+  "positional_vocabulary": 115525,
+  "positional_postings": 182718,
+  "stored_positions": 818000,
+  "tokenization_seconds": 0.2945823000045493,
+  "biword_construction_seconds": 0.5372735999990255,
+  "positional_construction_seconds": 0.7957433999981731,
+  "extraction_errors": 0,
+  "extracted_words": 679259,
+  "extraction_seconds": 45.58249369999976,
+  "measurement_environment": "Local Windows PC",
+  "python_version": "3.14.7"
+}
+False positives: [('advisor a bomb', 1), ('advisor a bond', 1), ('advisor a box', 1)]
+Corpus validation and evidence generation passed.
+
+COMMAND: python -B -m unittest -v test_evaluation test_phrase_retrieval test_phrase_app
+test_benchmark (test_evaluation.EvaluationTests.test_benchmark) ... ok
+test_configs (test_evaluation.EvaluationTests.test_configs) ... ok
+test_duplicates (test_evaluation.EvaluationTests.test_duplicates) ... ok
+test_empty_results (test_evaluation.EvaluationTests.test_empty_results) ... ok
+test_known_ranking (test_evaluation.EvaluationTests.test_known_ranking) ... ok
+test_no_overlap (test_evaluation.EvaluationTests.test_no_overlap) ... ok
+test_no_relevance (test_evaluation.EvaluationTests.test_no_relevance) ... ok
+test_perfect (test_evaluation.EvaluationTests.test_perfect) ... ok
+test_batch_experiments (test_phrase_retrieval.PhraseTests.test_batch_experiments) ... ok
+test_biword_postings (test_phrase_retrieval.PhraseTests.test_biword_postings) ... ok
+test_case (test_phrase_retrieval.PhraseTests.test_case) ... ok
+test_counts (test_phrase_retrieval.PhraseTests.test_counts) ... ok
+test_discovery_and_evidence (test_phrase_retrieval.PhraseTests.test_discovery_and_evidence) ... ok
+test_document_boundaries (test_phrase_retrieval.PhraseTests.test_document_boundaries) ... ok
+test_empty (test_phrase_retrieval.PhraseTests.test_empty) ... ok
+test_hyphen (test_phrase_retrieval.PhraseTests.test_hyphen) ... ok
+test_independent_random_reference (test_phrase_retrieval.PhraseTests.test_independent_random_reference) ... ok
+test_multiword (test_phrase_retrieval.PhraseTests.test_multiword) ... ok
+test_numbers (test_phrase_retrieval.PhraseTests.test_numbers) ... ok
+test_positional_postings (test_phrase_retrieval.PhraseTests.test_positional_postings) ... ok
+test_repeated_terms (test_phrase_retrieval.PhraseTests.test_repeated_terms) ... ok
+test_required_false_positive (test_phrase_retrieval.PhraseTests.test_required_false_positive) ... ok
+test_single_term (test_phrase_retrieval.PhraseTests.test_single_term) ... ok
+test_stopwords (test_phrase_retrieval.PhraseTests.test_stopwords) ... ok
+test_two_words (test_phrase_retrieval.PhraseTests.test_two_words) ... ok
+test_unknown (test_phrase_retrieval.PhraseTests.test_unknown) ... ok
+test_full_corpus_workflow (test_phrase_app.PhraseAppTests.test_full_corpus_workflow) ... 2026-12-06 11:03:44.595 WARNING streamlit.runtime.scriptrunner_utils.script_run_context: Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+2026-12-06 11:04:32.912 The widget with key "eval_selection" was created with a default value but also had its value set via the Session State API.
+2026-12-06 11:04:50.962 Thread 'MainThread': missing ScriptRunContext! This warning can be ignored when running in bare mode.
+ok
+
+----------------------------------------------------------------------
+Ran 27 tests in 118.547s
+
+OK
+
+Python syntax and Python 3.12 grammar PASS: app.py, document_loader.py, evaluation.py, evaluation_ui.py, inverted_index.py, phrase_retrieval.py, phrase_ui.py, preprocessing.py, run_module05.py, test_evaluation.py, test_phrase_app.py, test_phrase_retrieval.py

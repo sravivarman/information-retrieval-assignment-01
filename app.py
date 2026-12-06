@@ -1,5 +1,7 @@
 import streamlit as st
 import pandas as pd
+from evaluation_ui import render_evaluation
+from phrase_ui import render_phrase_retrieval, reset_phrase_state
 
 from pathlib import Path
 from time import perf_counter
@@ -83,6 +85,7 @@ if source == "Existing Dataset":
 
             documents, errors = load_dataset()
 
+            reset_phrase_state()
             st.session_state.documents = documents
             st.session_state.errors = errors
             st.session_state.preprocessing_result = None
@@ -147,6 +150,7 @@ else:
                         "error": str(error)
                     })
 
+        reset_phrase_state()
         st.session_state.documents = documents
         st.session_state.errors = errors
         st.session_state.preprocessing_result = None
@@ -160,6 +164,7 @@ else:
 
 if st.sidebar.button("Clear Dataset"):
 
+    reset_phrase_state()
     st.session_state.documents = []
     st.session_state.errors = []
     st.session_state.extraction_time = 0.0
@@ -239,11 +244,13 @@ else:
 # Document inventory
 # ----------------------------------------
 
-overview_tab, viewer_tab, preprocessing_tab, index_tab = st.tabs([
+overview_tab, viewer_tab, preprocessing_tab, index_tab, evaluation_tab, phrase_tab = st.tabs([
     "Document Inventory",
     "Document Viewer",
     "Text Preprocessing",
-    "Inverted Index & Retrieval"
+    "Inverted Index & Retrieval",
+    "Retrieval Evaluation",
+    "Phrase Retrieval"
 ])
 
 
@@ -966,3 +973,11 @@ with index_tab:
                     selected_match = st.selectbox("View a retrieved document", retrieval["document_ids"], format_func=lambda doc_id: f'{doc_id:02d} - {index_document_map[doc_id]["filename"]}', key="retrieved_document")
                     st.text_area("Retrieved document text", index_document_map[selected_match]["text"], height=300, disabled=True)
                 st.caption("Results are ordered by matched-term coverage, then total term frequency, then document ID. This is not TF-IDF or BM25 ranking. Retrieval time includes postings inspection and ordering, but excludes UI rendering.")
+
+
+with evaluation_tab:
+    render_evaluation(documents)
+
+
+with phrase_tab:
+    render_phrase_retrieval(documents)
