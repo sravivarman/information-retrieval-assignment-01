@@ -1,2 +1,0 @@
-document_count,phrase_token_count,biword_vocabulary,biword_postings,biword_occurrences,positional_vocabulary,positional_postings,stored_positions,tokenization_seconds,biword_construction_seconds,positional_construction_seconds,extraction_errors,extracted_words,extraction_seconds,measurement_environment,python_version
-65,818000,375011,480443,817935,115525,182718,818000,0.2945823000045493,0.5372735999990255,0.7957433999981731,0,679259,45.58249369999976,Local Windows PC,3.14.7

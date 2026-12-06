@@ -1,3 +1,62 @@
-# Information Retrieval – Assignment 01
+# Information Retrieval Application
 
-## Multi-Format Document Retrieval System Using Streamlit
+A single Streamlit application for inspecting a mixed PDF, DOCX and XLSX collection, configuring text preprocessing, building indexes, and comparing retrieval methods.
+
+## Run
+
+Use Python 3.12 or later. Install dependencies from `requirements.txt`, then run:
+
+```powershell
+python -m pip install -r requirements.txt
+python -m nltk.downloader stopwords wordnet omw-1.4
+python -m streamlit run app.py
+```
+
+Run from the repository root so the existing dataset is found. The original dataset is read only; uploaded documents are processed in memory.
+
+## Application workflow
+
+- **Document Inventory / Document Viewer:** load the existing collection or upload supported files, inspect extraction errors, distributions and extracted text.
+- **Text Preprocessing:** inspect Unicode normalization, tokenization, case, hyphen, stop-word, numeric and morphology options, with intermediate results and corpus statistics.
+- **Inverted Index & Retrieval:** build term postings, inspect frequencies, and run AND/OR retrieval using the applied preprocessing configuration.
+- **Retrieval Evaluation:** assess relevance and compare preprocessing configurations. Real relevance judgments must be supplied before semantic effectiveness can be evaluated; none are fabricated.
+- **Phrase Retrieval:** build biword and positional indexes without a separate preprocessing run. Inspect postings, compare interactive queries against direct token scanning, and inspect retrieved text and false positives.
+
+Choose **Run All Phrase Experiments** to run the built-in query collection, discover real false positives, validate every posting, and compare exact matches, retrieval quality and performance. The interface displays full result tables, charts, positional evidence and extracted snippets. CSV downloads are generated on demand in memory. The application does not automatically write experiment files or reports.
+
+Use the quick examples **artificial neural networks** and **renewable energy generation** to compare meaningful technical phrases and inspect their false-positive documents. Automatic false-positive discovery remains available for additional examples.
+
+## Phrase retrieval behavior
+
+Phrase normalization reuses the NFKC tokenizer and lowercase conversion, retaining stop words, numbers and hyphenated tokens. It applies no stemming or lemmatization. Biword postings map adjacent token pairs to document-ID sets; positional postings map each term to document IDs and sorted zero-based positions. Longer biword queries can return disconnected pair occurrences. Positional retrieval aligns consecutive offsets. Independent direct token scanning supplies exact-match ground truth, including occurrence positions. Single-term comparison uses the companion term dictionary because a biword dictionary cannot represent one-token documents.
+
+Exactness applies to normalized extracted tokens. Punctuation, paragraphs, pages, cells and worksheets are not structural phrase boundaries, but matches never cross documents. Hyphen glyphs and extraction artifacts can affect matching. Indexes and dependent results are invalidated when the dataset changes, reloads or is cleared.
+
+Precision is undefined for an empty retrieved set; recall is undefined for an empty reference set. F1 is undefined only when both sets are empty. Undefined values appear blank. Phrase metrics measure token-sequence accuracy, not semantic relevance.
+
+Retrieval benchmarks use 30 repetitions after one excluded warm-up per query/method. Construction benchmarks use five fresh builds, measuring normalization and each index separately. Retrieval excludes extraction, query normalization, construction and rendering. These are local PC measurements; timer overhead, caches and desktop activity affect short timings. They are not Virtual Lab measurements. False-positive discovery is deterministic and bounded to 20,000 alphabetic three-token candidates; it is not exhaustive and can produce unusual phrases.
+
+## Source organization
+
+| File | Responsibility |
+|---|---|
+| `app.py` | Single application entry point, dataset controls and integrated tabs |
+| `document_loader.py` | PDF, DOCX and XLSX extraction |
+| `preprocessing.py` | Configurable normalization and preprocessing |
+| `inverted_index.py` | Inverted index and Boolean retrieval |
+| `evaluation.py`, `evaluation_ui.py` | Relevance metrics and evaluation interface |
+| `phrase_retrieval.py` | Phrase algorithms, consistency checks, discovery and reusable in-memory experiments |
+| `phrase_ui.py` | Phrase inspection, comparisons, benchmarks, charts and CSV downloads |
+| `test_evaluation.py` | Controlled relevance-metric regression tests |
+| `test_phrase_retrieval.py` | Controlled phrase algorithm and analysis tests |
+| `test_phrase_app.py` | Streamlit workflow integration test using the actual collection |
+
+## Validation
+
+```powershell
+python -m unittest -v test_evaluation test_phrase_retrieval test_phrase_app
+```
+
+The integration test expects the supplied 65-document collection. Set `IR_DATASET_PATH` to its location if running the test from a separate source checkout. It checks loading, tabs, construction, queries, discovery, experiments, CSV controls and dataset invalidation. AppTest cannot verify an operating-system file picker or actual browser download delivery; verify those manually. Algorithm tests use controlled documents and an independent sequence oracle.
+
+Python 3.12 grammar checks do not replace executing tests on a Python 3.12 runtime and in the target Virtual Lab environment. This README describes application operation; the final assignment report is deferred until all assignment requirements are complete.

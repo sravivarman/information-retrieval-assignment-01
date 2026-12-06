@@ -2,7 +2,7 @@ import hashlib
 import pandas as pd
 import streamlit as st
 from phrase_retrieval import (build_phrase_indexes, compare_phrase, discover_false_positive,
-                              run_phrase_experiments, index_statistics)
+                              analyze_phrases, index_statistics)
 
 
 def reset_phrase_state():
@@ -28,7 +28,7 @@ def render_phrase_retrieval(documents):
         st.session_state.phrase_results = None
     if st.button('Build Phrase Indexes', key='phrase_build'):
         st.session_state.phrase_results = None
-        st.session_state.phrase_experiments = None
+        st.session_state.phrase_analysis = None
         with st.spinner('Building phrase indexes...'):
             st.session_state.phrase_indexes = build_phrase_indexes(documents)
     idx = st.session_state.phrase_indexes
@@ -47,16 +47,50 @@ def render_phrase_retrieval(documents):
     st.subheader('All Phrase Experiments')
     if st.button('Run All Phrase Experiments', key='phrase_run_all'):
         with st.spinner('Running repeated phrase experiments...'):
-            st.session_state.phrase_experiments = run_phrase_experiments(idx)
-    if st.session_state.get('phrase_experiments') is not None:
-        rows, timings = st.session_state.phrase_experiments
+            st.session_state.phrase_analysis = analyze_phrases(documents, idx)
+    if st.session_state.get('phrase_analysis') is not None:
+        analysis = st.session_state.phrase_analysis
+        rows, timings = analysis['experiments'], analysis['timings']
         table = pd.DataFrame(rows)
+        st.success('All index postings are consistent. Positional document IDs and match positions agree with independent direct scanning for every experiment.')
         st.dataframe(table, hide_index=True)
         st.download_button('Download phrase experiments CSV', table.to_csv(index=False),
                            'phrase_experiments.csv', 'text/csv', key='phrase_export')
         st.caption('30 repetitions after one warm-up per query/method; mean and median exclude query tokenization, extraction, index construction and UI rendering. Empty retrieved-set precision and empty reference-set recall are undefined (blank); F1 is blank only when both sets are empty.')
         st.info('Biword intersection requires each adjacent pair somewhere in a document. Positional retrieval additionally aligns every term at consecutive offsets. Direct token scanning supplies independent exact-match ground truth. These are phrase accuracy metrics, not semantic relevance judgments.')
+        st.subheader('Performance Measurements')
+        measurements = pd.DataFrame(timings)
+        measurements['Median (ms)'] = measurements['median_seconds'] * 1000
+        measurements['Mean (ms)'] = measurements['mean_seconds'] * 1000
+        st.dataframe(measurements, hide_index=True)
+        st.download_button('Download benchmark timings CSV', measurements.to_csv(index=False),
+                           'benchmark_timings.csv', 'text/csv', key='phrase_timing_export')
+        retrieval = measurements[measurements['operation'] == 'retrieval']
+        st.bar_chart(retrieval.pivot(index='experiment', columns='method', values='Median (ms)'))
+        st.caption('Local PC measurements. Construction uses five fresh builds; normalization is timed separately. Retrieval uses 30 repetitions after one excluded warm-up. Extraction and UI rendering are excluded. Very short timings include timer and interpreter overhead; these are not Virtual Lab measurements.')
+        counts = table.set_index('experiment')[['biword_count', 'positional_count', 'direct_count']]
+        st.bar_chart(counts)
+        fp_count = int(table['biword_false_positives'].sum())
+        fn_count = int(table['biword_false_negatives'].sum())
+        st.write(f'Observed across {len(rows)} queries: {fp_count} biword false positives and {fn_count} biword false negatives. Positional occurrence verification passed for every query. Two-token biword queries are exact under the shared normalization; longer queries can contain disconnected pairs.')
+        st.subheader('Discovered False-Positive Evidence')
+        examples = analysis['false_positive_examples']
+        st.write(f'Found {len(examples)} distinct phrase examples within a 20,000-candidate search limit. Automatically joined pairs can produce linguistically unusual queries.')
+        for example in examples:
+            with st.expander(f"{example['query']} — {example['filename']}"):
+                st.write('Document ID:', example['doc_id'])
+                st.write(example['explanation'])
+                st.write('Term positions (zero-based):', example['term_positions'])
+                for pair in example['biword_evidence']:
+                    st.write('Biword:', ' '.join(pair['biword']), 'Positions:', pair['positions'])
+                    for snippet in pair['snippets']:
+                        st.text(snippet['text'])
     st.subheader('Phrase Query Comparison')
+    st.caption('Try technical phrases to inspect disconnected biword matches in the collection.')
+    for example_query in ('artificial neural networks', 'renewable energy generation'):
+        if st.button(f'Try "{example_query}"', key=f'phrase_example_{example_query}'):
+            st.session_state.phrase_query = example_query
+            st.session_state.phrase_results = (example_query, compare_phrase(idx, example_query))
     if st.button('Find an actual biword false-positive example', key='phrase_discover'):
         candidate = discover_false_positive(idx)
         if candidate:
@@ -64,7 +98,7 @@ def render_phrase_retrieval(documents):
         else:
             st.warning('No example found within the search limit.')
     with st.form('phrase_form'):
-        query = st.text_input('Phrase query', value='power electronic converters', key='phrase_query')
+        query = st.text_input('Phrase query', value='artificial neural networks', key='phrase_query')
         run = st.form_submit_button('Compare Phrase Retrieval')
     if run:
         st.session_state.phrase_results = None
@@ -96,6 +130,11 @@ def render_phrase_retrieval(documents):
     st.dataframe(pd.DataFrame([{'Document ID':d,'Filename':docmap[d]['filename'],'Positions (zero-based, first 50)':p[:50],'Frequency':len(p)} for d,p in sorted(idx['positional'].get(term,{}).items())]), hide_index=True)
     st.subheader('Retrieved Documents and False Positives')
     st.dataframe(pd.DataFrame([{'Document ID':d,'Filename':docmap[d]['filename'],'Biword candidate':d in r['biword'],'Exact phrase':d in r['direct'],'Phrase start positions (first 50)':r['direct'].get(d,[])[:50]} for d in sorted(set(r['biword']) | set(r['positional']) | set(r['direct']))]), hide_index=True)
+    retrieved_ids = sorted(set(r['biword']) | set(r['positional']))
+    if retrieved_ids:
+        selected = st.selectbox('Inspect phrase result document', retrieved_ids,
+                                format_func=lambda d: docmap[d]['filename'], key='phrase_document')
+        st.text_area('Phrase result extracted text', docmap[selected]['text'], height=250, disabled=True)
     if r['false_positives']:
         st.warning(f"{len(r['false_positives'])} biword false positive(s): separate query pairs occur without the complete contiguous phrase.")
         d = st.selectbox('Inspect false-positive document',r['false_positives'],format_func=lambda d:docmap[d]['filename'],key='phrase_fp')

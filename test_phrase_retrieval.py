@@ -4,7 +4,8 @@ import unittest
 from phrase_retrieval import (build_phrase_indexes, phrase_tokens, biword_search,
                               positional_search, direct_search, compare_phrase,
                               discover_false_positives, index_statistics,
-                              false_positive_evidence, run_phrase_experiments)
+                              false_positive_evidence, run_phrase_experiments,
+                              analyze_phrases, validate_phrase_indexes)
 
 
 class PhraseTests(unittest.TestCase):
@@ -126,6 +127,19 @@ class PhraseTests(unittest.TestCase):
         self.assertEqual(len(rows), 10)
         self.assertEqual(len(timings), 30)
         self.assertTrue(all(t['repetitions'] == 2 for t in timings))
+
+    def test_integrated_analysis(self):
+        result = analyze_phrases(self.docs, self.idx, repetitions=2, construction_repetitions=2)
+        self.assertEqual(result['statistics']['stored_positions'], 21)
+        self.assertEqual(len(result['experiments']), 10)
+        self.assertEqual(len(result['timings']), 33)
+        self.assertTrue(result['false_positive_examples'])
+        self.assertTrue(all(t['repetitions'] == 2 for t in result['timings']))
+
+    def test_consistency_rejects_corrupt_postings(self):
+        self.idx['biword'][('power', 'electronic')].add(7)
+        with self.assertRaises(ValueError):
+            validate_phrase_indexes(self.idx)
 
 
 if __name__ == '__main__':

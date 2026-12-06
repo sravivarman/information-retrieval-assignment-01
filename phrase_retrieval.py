@@ -217,9 +217,56 @@ def run_phrase_experiments(indexes, repetitions=30):
                  'direct': lambda: direct_search(indexes['sequences'], tokens)}
         for method, function in calls.items():
             timing = timed_call(function, repetitions)
-            timings.append({'phase': 'retrieval', 'experiment': row['experiment'],
+            timings.append({'operation': 'retrieval', 'experiment': row['experiment'],
                             'method': method, **timing})
             for key, value in timing.items():
                 row[f'{method}_{key}'] = value
         rows.append(row)
     return rows, timings
+
+
+def validate_phrase_indexes(indexes):
+    """Reconstruct postings from token sequences and check the full structures."""
+    pairs, terms = defaultdict(set), defaultdict(dict)
+    for doc_id, sequence in indexes['sequences'].items():
+        local = defaultdict(list)
+        for position, term in enumerate(sequence):
+            local[term].append(position)
+            if position + 1 < len(sequence):
+                pairs[(term, sequence[position + 1])].add(doc_id)
+        for term, positions in local.items():
+            terms[term][doc_id] = positions
+    if dict(pairs) != indexes['biword'] or dict(terms) != indexes['positional']:
+        raise ValueError('Index postings do not agree with the document token sequences.')
+    return index_statistics(indexes)
+
+
+def benchmark_phrase_construction(documents, repetitions=5):
+    """Measure fresh normalization and construction separately, without files."""
+    if repetitions < 1:
+        raise ValueError('repetitions must be positive')
+    samples = defaultdict(list)
+    for _ in range(repetitions):
+        built = build_phrase_indexes(documents)
+        for key in ('token_time', 'biword_time', 'positional_time'):
+            samples[key].append(built[key])
+        del built
+    return [{'operation': 'normalization' if key == 'token_time' else 'construction',
+             'experiment': '', 'method': key, 'repetitions': repetitions,
+             'median_seconds': median(values), 'mean_seconds': mean(values)}
+            for key, values in samples.items()]
+
+
+def analyze_phrases(documents, indexes, repetitions=30, construction_repetitions=5):
+    """One reusable analysis path for the application and tests; no disk writes."""
+    stats = validate_phrase_indexes(indexes)
+    examples = [false_positive_evidence(indexes, documents, example)
+                for example in discover_false_positives(indexes, count=3)]
+    rows, timings = run_phrase_experiments(indexes, repetitions)
+    for row in rows:
+        tokens = phrase_tokens(row['query'])
+        if positional_search(indexes['positional'], tokens) != direct_search(indexes['sequences'], tokens):
+            raise ValueError('Positional occurrence positions differ from direct scanning.')
+    timings += benchmark_phrase_construction(documents, construction_repetitions)
+    return {'statistics': stats, 'experiments': rows, 'timings': timings,
+            'false_positive_examples': examples}

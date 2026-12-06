@@ -11,7 +11,7 @@ from phrase_retrieval import index_statistics
 class PhraseAppTests(unittest.TestCase):
     def test_full_corpus_workflow(self):
         root = Path(__file__).resolve().parent
-        dataset = Path(os.environ.get('MODULE05_DATASET', root/'dataset'))
+        dataset = Path(os.environ.get('IR_DATASET_PATH', root/'dataset'))
         # Real loader; only its default path is made independent of test cwd.
         original_loader = load_dataset
         with patch('document_loader.load_dataset', side_effect=lambda: original_loader(dataset)):
@@ -58,9 +58,12 @@ class PhraseAppTests(unittest.TestCase):
             self.assertTrue(at.session_state['phrase_results'][1]['false_positives'])
             self.assertTrue(any('biword false positive(s)' in w.value for w in at.warning))
             click('Run All Phrase Experiments')
-            rows, timings = at.session_state['phrase_experiments']
+            analysis = at.session_state['phrase_analysis']
+            rows, timings = analysis['experiments'], analysis['timings']
             self.assertEqual(len(rows), 10)
-            self.assertEqual(len(timings), 30)
+            self.assertEqual(len(timings), 33)
+            self.assertEqual(len(analysis['false_positive_examples']), 3)
+            self.assertTrue(any(t['operation'] == 'construction' for t in timings))
             self.assertEqual(rows[-1]['biword_false_negatives'], 0)
             self.assertTrue(any(len(df.value) == 10 and 'experiment' in df.value.columns
                                 for df in at.dataframe))
@@ -79,7 +82,7 @@ class PhraseAppTests(unittest.TestCase):
             self.assertFalse(at.exception)
             self.assertIsNone(at.session_state['phrase_indexes'])
             self.assertIsNone(at.session_state['phrase_results'])
-            self.assertIsNone(at.session_state.get('phrase_experiments'))
+            self.assertIsNone(at.session_state.get('phrase_analysis'))
             click('Build Phrase Indexes')
             # Real reload, even when IDs/filenames are unchanged, clears dependencies.
             click('Load Dataset')
