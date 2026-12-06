@@ -126,12 +126,14 @@ def render_phrase_retrieval(documents):
     else:
         st.error('Positional verification mismatch.')
     st.subheader('Biword Postings')
+    st.caption('Biwords match adjacent pairs. Required pairs can occur at separate locations. A positional index verifies consecutive offsets for the whole phrase.')
     pairs = list(zip(r['tokens'], r['tokens'][1:]))
     st.dataframe(pd.DataFrame([{'Biword':' '.join(pair),'Postings':sorted(idx['biword'].get(pair,set()))} for pair in pairs]), hide_index=True)
     st.subheader('Positional Postings')
     term = st.selectbox('Inspect normalized query term', list(dict.fromkeys(r['tokens'])), key='phrase_term')
     st.dataframe(pd.DataFrame([{'Document ID':d,'Filename':docmap[d]['filename'],'Positions (zero-based, first 50)':p[:50],'Frequency':len(p)} for d,p in sorted(idx['positional'].get(term,{}).items())]), hide_index=True)
     st.subheader('Retrieved Documents and False Positives')
+    st.caption(f"Biword false negatives: {len(set(r['direct']) - set(r['biword']))} · Positional false negatives: {len(set(r['direct']) - set(r['positional']))}")
     st.dataframe(pd.DataFrame([{'Document ID':d,'Filename':docmap[d]['filename'],'Biword candidate':d in r['biword'],'Exact phrase':d in r['direct'],'Phrase start positions (first 50)':r['direct'].get(d,[])[:50]} for d in sorted(set(r['biword']) | set(r['positional']) | set(r['direct']))]), hide_index=True)
     retrieved_ids = sorted(set(r['biword']) | set(r['positional']))
     if retrieved_ids:
@@ -141,6 +143,7 @@ def render_phrase_retrieval(documents):
     if r['false_positives']:
         st.warning(f"{len(r['false_positives'])} biword false positive(s): separate query pairs occur without the complete contiguous phrase.")
         d = st.selectbox('Inspect false-positive document',r['false_positives'],format_func=lambda d:docmap[d]['filename'],key='phrase_fp')
+        st.write(f"Document {d:02d} · {docmap[d]['filename']} · Complete contiguous phrase: absent")
         seq = idx['sequences'][d]
         for pair in dict.fromkeys(pairs):
             positions = [i for i in range(len(seq)-1) if tuple(seq[i:i+2])==pair]

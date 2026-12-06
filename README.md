@@ -4,7 +4,7 @@ A single Streamlit application for inspecting a mixed PDF, DOCX and XLSX collect
 
 ## Run
 
-Use Python 3.12 or later. Install dependencies from `requirements.txt`, then run:
+Local execution was verified with Python 3.14.7. Python 3.12 grammar compatibility has been checked; target runtime validation is pending. Install dependencies from `requirements.txt`, then run:
 
 ```powershell
 python -m pip install -r requirements.txt
@@ -90,3 +90,42 @@ After completing the pool judgments, run the effectiveness comparison. Precision
 fixed cutoffs. Recall, F1 and AP are pool-relative at rank ten and are undefined when
 the pool contains no relevant document. Precision and reciprocal rank are zero for
 those pools. Construction and search timings exclude assessment and rendering.
+
+### Load or upload a collection
+
+From the sidebar, choose **Existing Dataset → Load Dataset** for the supplied
+65 documents, or choose **Upload Documents**, select PDF, DOCX, or XLSX files,
+then click **Process Uploaded Documents**. A processed upload replaces the
+active collection. **Document Viewer** shows each document's metadata and
+extracted text. Files without extractable text and extraction failures appear
+under extraction errors. If separate uploaded files share a filename, each
+successful extraction gets its own document ID. **Clear Dataset** clears the
+active collection and its derived retrieval state.
+
+### Reproduce the approved pooled benchmark
+
+The Git-ignored `pooled_evaluation.json` contains approved judgments and frozen
+rankings. A fresh clone needs a private copy. From the approved session, use
+**Download pooled assessment JSON** and keep a backup outside the repository.
+The exported JSON can differ in formatting while preserving the same data.
+Transfer it privately to an authorized environment.
+
+1. Load the original 65-document collection.
+2. Go to **Retrieval Evaluation → Pooled Evaluation**, select the JSON in
+   **Pooled assessment JSON**, and click **Restore pooled assessment**. The
+   application checks collection identity, protocol, rankings and labels.
+3. Confirm **119/119** assessed pairs, with 63 Relevant and 56 Not relevant.
+   The approved experiment uses ten queries, E01–E08, AND retrieval, pool depth 10,
+   and evaluation cutoff 10.
+4. Enable **Show pooled effectiveness evaluation** and compare the resulting
+   tables and CSVs with the frozen benchmark. Pool-relative recall and MAP use
+   judged relevant documents in the pool, while full-collection evaluation
+   requires judgments across the entire loaded collection.
+
+The approved benchmark contains eight independently human-assessed judgments
+and 111 AI-assisted, user-approved judgments. For a different collection or
+protocol, use a separate experiment and compatible assessment.
+
+Actual Python 3.12 runtime validation and authenticated external Streamlit
+access in the BITS Virtual Lab are pending. Transfer the approved assessment
+privately for that verification.

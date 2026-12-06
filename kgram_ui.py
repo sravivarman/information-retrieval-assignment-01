@@ -64,6 +64,7 @@ def render_tolerant_retrieval(documents):
                "normalization and the active case setting, then match indexed terms as written. "
                "Plain clauses use the full preprocessing pipeline. Wildcards match one indexed "
                "term at a time, so use the vocabulary's stemmed or split form when applicable.")
+    st.caption("Literal fragments supply k-grams for candidate lookup. Exact wildcard verification then checks each candidate. Patterns without usable grams can require scanning the vocabulary.")
     with st.form("tolerant_wildcard_form"):
         query = st.text_input("Wildcard query", value="comput*")
         mode = st.radio("Combine clauses", ["AND", "OR"], horizontal=True)
@@ -73,7 +74,7 @@ def render_tolerant_retrieval(documents):
         st.write(f"Query: {result['original']} · {result['result_count']} matching documents")
         for row in result["expansions"]:
             count = len(row["matches"])
-            st.write(f"{row['pattern']}: {len(row['candidates']):,} candidates, {count:,} exact terms")
+            st.write(f"{row['pattern']}: {len(row['candidates']):,} candidate terms → {count:,} verified matches")
             if count > 1000:
                 st.warning("Large expansion. The full expansion is included in retrieval and CSV.")
         show_rows([dict(pattern=row["pattern"], term=term) for row in result["expansions"]
@@ -97,6 +98,7 @@ def render_tolerant_retrieval(documents):
             st.write(f"Query: {original} · indexed form: {terms[0]} · "
                      f"{result['candidate_count']:,} candidates")
             rows = result["suggestions"]
+            st.write(f"{len(rows):,} valid spelling suggestions within the executed edit-distance limit")
             show_rows(rows, "Download spelling suggestions")
             if rows:
                 term = st.selectbox("Suggested correction", [row["term"] for row in rows])
@@ -116,6 +118,7 @@ def render_tolerant_retrieval(documents):
     if experiments := data.get("experiments"):
         wildcards, corrections = experiments
         st.success("All expansions and spelling suggestions matched exhaustive validation.")
+        st.caption("Spelling validation measures candidate completeness within the edit-distance limit. It does not measure whether the first suggestion is the intended word.")
         show_rows(wildcards, "Download wildcard experiments")
         show_rows(corrections, "Download spelling experiments")
 

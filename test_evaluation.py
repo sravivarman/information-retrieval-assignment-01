@@ -108,6 +108,9 @@ class PooledEvaluationTests(unittest.TestCase):
             save_pool(data, path)
             raw = path.read_bytes()
             self.assertEqual(decode_pool(raw, 'test', {1}), data)
+            for malformed in (None, {}, [None], [{'configuration': 'unknown'}], [{'configuration': []}]):
+                damaged = dict(data, performance=malformed)
+                self.assertEqual(decode_pool(json.dumps(damaged), 'test', {1}), data)
             with self.assertRaises(ValueError):
                 decode_pool(raw, 'other', {1})
             with self.assertRaises(ValueError):

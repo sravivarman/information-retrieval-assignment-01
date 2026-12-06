@@ -33,7 +33,7 @@ st.set_page_config(
 )
 
 
-st.title("Information Retrieval System")
+st.title("Information Retrieval Laboratory")
 
 st.caption(
     "Information Retrieval | Assignment 01 | "
@@ -189,11 +189,16 @@ errors = st.session_state.errors
 # ----------------------------------------
 
 st.header("Dataset Overview")
+if documents:
+    is_upload = all(d["category"] == "Uploaded Documents" for d in documents)
+    st.caption("Active collection: uploaded documents." if is_upload else
+               "Active collection: supplied repository dataset.")
+st.caption("Supported formats: PDF, DOCX and XLSX.")
 
 c1, c2, c3, c4 = st.columns(4)
 
 c1.metric(
-    "Documents",
+    "Documents extracted",
     len(documents)
 )
 
@@ -274,7 +279,8 @@ with overview_tab:
                 d["size_bytes"] / 1024**2, 3
             ),
             "Characters": d["characters"],
-            "Words": d["words"]
+            "Extracted words": d["words"],
+            "Extraction status": "Extracted"
         }
         for d in documents
     ])
@@ -318,13 +324,13 @@ with overview_tab:
     st.subheader("Distribution by Format")
 
     st.bar_chart(
-        inventory["Format"].value_counts()
+        inventory["Format"].str.upper().value_counts().rename("Documents").rename_axis("Format")
     )
 
     st.subheader("Distribution by Category")
 
     st.bar_chart(
-        inventory["Category"].value_counts()
+        inventory["Category"].value_counts().rename("Documents").rename_axis("Category")
     )
 
 
@@ -350,6 +356,7 @@ with viewer_tab:
     selected = document_map[selected_id]
 
     st.subheader(selected["filename"])
+    st.caption(f"Document ID {selected_id:02d} · Extraction successful. This view shows extracted text.")
 
     c1, c2, c3 = st.columns(3)
 
@@ -808,6 +815,8 @@ with preprocessing_tab:
             width="stretch"
         )
 
+        st.caption("Stages follow execution order. The table counts tokens in this sample.")
+        st.write("Final processed tokens · first 40", list(stages.values())[-1][:40])
         for stage, tokens in stages.items():
 
             with st.expander(stage):
@@ -910,6 +919,7 @@ with index_tab:
 
             index_document_map = {d["doc_id"]: d for d in documents}
             st.subheader("Dictionary and Postings Inspection")
+            st.caption("Term frequency counts occurrences in a document. Document frequency counts containing documents. Collection frequency counts occurrences across the collection.")
             dictionary = get_dictionary(index)
             prefix = st.text_input("Filter dictionary by prefix (indexed form)", key="dictionary_prefix")
             filtered_terms = [term for term in dictionary if term.startswith(prefix)]
@@ -981,7 +991,7 @@ with index_tab:
                     st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
                     selected_match = st.selectbox("View a retrieved document", retrieval["document_ids"], format_func=lambda doc_id: f'{doc_id:02d} - {index_document_map[doc_id]["filename"]}', key="retrieved_document")
                     st.text_area("Retrieved document text", index_document_map[selected_match]["text"], height=300, disabled=True)
-                st.caption("Results are ordered by matched-term coverage, then total term frequency, then document ID. This is not TF-IDF or BM25 ranking. Retrieval time includes postings inspection and ordering, but excludes UI rendering.")
+                st.caption("Rankings sort by descending matched distinct terms, descending summed term frequency, then ascending document ID. Retrieval time includes postings inspection and ranking.")
 
 
 with evaluation_tab:

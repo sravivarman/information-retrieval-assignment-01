@@ -77,7 +77,7 @@ def render_dictionary_search(documents):
         st.write('Original query:',query,'| mode:',mode)
         st.write('Processed terms:',results[0]['processed_query_terms'] or 'None')
         st.success('Both trees match the existing retrieval result IDs and ranking.')
-        st.dataframe(pd.DataFrame([{'Method':name,'Retrieved':r['result_count'],'Comparisons':r['comparisons'],'Nodes visited':r['nodes_visited'],'Lookup ms':r['lookup_ns']/1e6,'Postings and ranking ms':r['processing_ns']/1e6,'Total ms':r['total_ns']/1e6} for name,r in zip(('BST','B-Tree'),results)]),hide_index=True)
+        st.dataframe(pd.DataFrame([{'Method':name,'Retrieved':r['result_count'],'Comparisons':r['comparisons'],'Nodes visited':r['nodes_visited'],'Tree lookup (µs)':r['lookup_ns']/1e3,'Postings and ranking (ms)':r['processing_ns']/1e6,'End-to-end query (ms)':r['total_ns']/1e6} for name,r in zip(('BST','B-Tree'),results)]),hide_index=True)
         for name,r in zip(('BST','B-Tree'),results):
             with st.expander(f'{name} lookup paths and postings'):
                 for item in r['lookups']:
@@ -100,11 +100,18 @@ def render_dictionary_search(documents):
         st.write('Queries:',15,'| repetitions/query/method:',experiment['repetitions'],'| construction repetitions:',experiment['construction_repetitions'])
         st.dataframe(rows,hide_index=True)
         aggregate=rows.groupby('method',as_index=False).agg(lookup_median_ns=('lookup_median_ns','mean'),total_median_ns=('total_median_ns','mean'),lookup_mean_ns=('lookup_mean_ns','mean'),comparisons=('comparisons','mean'))
-        st.subheader('Aggregate performance'); st.dataframe(aggregate,hide_index=True)
-        st.bar_chart(aggregate,x='method',y=['lookup_median_ns','total_median_ns'])
+        st.subheader('Aggregate query timings')
+        st.caption('Tree lookup measures traversal. Postings processing and ranking follow lookup. End-to-end also includes query preprocessing.')
+        timings = aggregate.assign(**{'Tree lookup (µs)': aggregate.lookup_median_ns / 1e3,
+                                     'End-to-end query (µs)': aggregate.total_median_ns / 1e3})
+        st.dataframe(timings[['method', 'Tree lookup (µs)', 'End-to-end query (µs)', 'comparisons']], hide_index=True)
+        st.bar_chart(timings,x='method',y=['Tree lookup (µs)','End-to-end query (µs)'])
         degrees=construction[construction.method!='BST']
         st.subheader('B-Tree degree comparison'); st.dataframe(construction,hide_index=True)
-        st.line_chart(degrees,x='minimum_degree',y=['height','node_count'])
+        st.markdown('**Tree height by minimum degree**')
+        st.line_chart(degrees,x='minimum_degree',y='height')
+        st.markdown('**Node count by minimum degree**')
+        st.line_chart(degrees,x='minimum_degree',y='node_count')
         st.bar_chart(degrees,x='minimum_degree',y=['construction_median_ns'])
         st.bar_chart(rows[rows.method!='BST'].groupby('method',as_index=False).lookup_median_ns.mean(),x='method',y='lookup_median_ns')
         st.subheader('Measured inferences and limits')

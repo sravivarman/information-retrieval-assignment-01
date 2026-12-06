@@ -70,6 +70,7 @@ def save_judgments(sig, judgments):
 
 def render_evaluation(documents):
     st.header('Retrieval Quality Evaluation')
+    st.caption('Full-collection evaluation requires judgments across the collection. Pooled evaluation uses a shared pool from the participating rankings.')
     mode = st.radio('Evaluation workflow', ['Full-Collection Evaluation', 'Pooled Evaluation'],
                     horizontal=True)
     if mode == 'Pooled Evaluation':
@@ -298,6 +299,13 @@ def decode_pool(raw, signature, ids):
             for doc, label in labels.items()
         ):
             raise ValueError('Invalid pooled judgment.')
+    performance = data.get('performance', [])
+    codes = tuple(code for code, _, _ in protocol['configurations'])
+    if (not isinstance(performance, list)
+            or any(not isinstance(row, dict) or row.get('configuration') not in codes
+                   for row in performance)):
+        # Keep valid rankings and judgments restorable even if optional timings are damaged.
+        data.pop('performance', None)
     return data
 
 
@@ -366,7 +374,16 @@ def render_pooled_evaluation(documents):
     protocol = data['protocol']
     total = sum(map(len, pools.values()))
     assessed = sum(map(len, judgments.values()))
-    st.write(f"{len(pools)} queries · 8 configurations · {len(runs)} retrieval runs · {total} pooled pairs")
+    st.subheader('Benchmark protocol')
+    st.write(f"{len(documents)} documents · {len(pools)} queries · "
+             f"{len(protocol['configurations'])} configurations · {len(runs)} rankings")
+    st.caption(f"{protocol['mode']} retrieval · Pool depth {protocol['depth']} · Cutoff {protocol['cutoff']}")
+    relevant_total = sum(label == 'Relevant' for labels in judgments.values() for label in labels.values())
+    st.write(f'{relevant_total} relevant · {assessed-relevant_total} not relevant · {total-assessed} unjudged')
+    with st.expander('Full preprocessing settings'):
+        st.caption('The configuration name identifies its distinguishing operation.')
+        st.dataframe([dict(Configuration=code, Operation=name, **options)
+                      for code, name, options in protocol['configurations']], hide_index=True)
     baseline = len(pools)*len(documents)
     st.caption(f'{baseline-total} fewer assessments than full collection ({1-total/baseline:.1%} reduction). '
                f'{sum(not r["ids"] for r in runs)} empty ranked lists and '
@@ -464,6 +481,9 @@ def render_pooled_evaluation(documents):
                'Query timings are medians of run-level query means.')
     st.dataframe(data.get('performance', []))
     pool_csv('Download performance measurements', data.get('performance', []))
+    labels = {'p5': 'Mean Precision@5', 'p10': 'Mean Precision@10',
+              'recall10': 'Mean Pool-relative Recall@10', 'f1_10': 'Mean Pool-relative F1@10',
+              'map10': 'Pool-relative MAP@10', 'mrr10': 'MRR@10'}
     complete = assessed == total
     if st.checkbox('Show pooled effectiveness evaluation', disabled=not complete) and complete:
         try:
@@ -473,13 +493,33 @@ def render_pooled_evaluation(documents):
         else:
             zero = [q for q in pools if 'Relevant' not in judgments.get(q, {}).values()]
             st.caption('Zero-relevant pools: ' + (', '.join(zero) if zero else 'none'))
-            st.dataframe(summary)
-            st.bar_chart(pd.DataFrame(summary), x='configuration', y=['p5', 'p10', 'mrr10'])
-            st.dataframe(details)
+            st.subheader('Effectiveness by configuration')
+            st.caption(f'Recall and AP/MAP use judged relevant documents in the shared depth-{protocol["depth"]} pools. '
+                       f'Effectiveness is evaluated at rank {protocol["cutoff"]}.')
+            shown = pd.DataFrame(summary).rename(columns=labels)
+            st.dataframe(shown, hide_index=True, column_config={
+                label: st.column_config.NumberColumn(format='%.4f') for label in labels.values()
+            })
+            st.markdown('**Pool-relative MAP@10 by configuration**')
+            st.bar_chart(shown.dropna(subset=['Pool-relative MAP@10']), x='configuration', y='Pool-relative MAP@10')
+            defined = [row for row in summary if row['map10'] is not None]
+            if defined:
+                best = max(row['map10'] for row in defined)
+                leaders = ', '.join(row['configuration'] for row in defined if abs(best-row['map10']) <= 1e-12)
+                st.caption(f'Highest pool-relative MAP@10 in this assessment: {leaders} ({best:.4f}).')
+            st.subheader('Query-level effectiveness')
+            query_filter = st.selectbox('Filter query results', ['All queries', *definitions])
+            detail_labels = {'p5': 'Precision@5', 'p10': 'Precision@10', 'recall10': 'Pool-relative Recall@10',
+                             'f1_10': 'Pool-relative F1@10', 'ap10': 'Pool-relative AP@10', 'rr10': 'Reciprocal Rank@10'}
+            visible = [dict(query=definitions[row['query_id']]['query'], **row) for row in details
+                       if query_filter == 'All queries' or row['query_id'] == query_filter]
+            st.dataframe(pd.DataFrame(visible).rename(columns=detail_labels), hide_index=True, height=360,
+                         column_config={label: st.column_config.NumberColumn(format='%.4f')
+                                        for label in detail_labels.values()})
             pool_csv('Download pooled effectiveness', summary)
             pool_csv('Download pooled query results', details)
     st.subheader('Stemming versus lemmatization')
-    st.caption('WordNet uses heuristic part-of-speech selection. Vocabulary size alone does not measure effectiveness.')
+    st.caption('E04: no morphology · E05: Porter stemming · E06: WordNet lemmatization. WordNet uses heuristic part-of-speech selection. Vocabulary compression and retrieval effectiveness measure different outcomes.')
     codes = {'E04', 'E05', 'E06'}
     morphology = [row for row in data.get('performance', []) if row['configuration'] in codes]
     if complete and 'summary' in locals():
@@ -489,5 +529,17 @@ def render_pooled_evaluation(documents):
         st.dataframe(pd.DataFrame([row for row in details if row['configuration'] in codes])
                      .pivot(index='query_id', columns='configuration',
                             values=['p5', 'p10', 'recall10', 'f1_10', 'ap10', 'rr10']))
-    st.dataframe(morphology)
+    morphology_view = pd.DataFrame(morphology).rename(columns=dict(
+        labels, vocabulary='Vocabulary size', postings='Document postings',
+        reduction_vs_E04_pct='Vocabulary reduction vs E04 (%)', preprocessing_s='Corpus preprocessing (s)',
+        indexing_s='Index construction (s)', query_preprocessing_ms='Query preprocessing (ms)',
+        retrieval_ms='Retrieval (ms)'))
+    if 'Document postings' in morphology_view:
+        baseline = morphology_view.loc[morphology_view.configuration == 'E04', 'Document postings']
+        if not baseline.empty and baseline.iloc[0] > 0:
+            morphology_view['Posting reduction vs E04 (%)'] = (
+                100 * (1 - morphology_view['Document postings'] / baseline.iloc[0]))
+    st.dataframe(morphology_view, hide_index=True, column_config={
+        label: st.column_config.NumberColumn(format='%.4f') for label in labels.values()
+    })
     pool_csv('Download morphology comparison', morphology)
