@@ -4,6 +4,8 @@ from evaluation_ui import render_evaluation
 from phrase_ui import render_phrase_retrieval, reset_phrase_state
 from dictionary_ui import render_dictionary_search, reset_dictionary_state
 
+from kgram_ui import render_tolerant_retrieval
+
 from pathlib import Path
 from time import perf_counter
 
@@ -248,14 +250,15 @@ else:
 # Document inventory
 # ----------------------------------------
 
-overview_tab, viewer_tab, preprocessing_tab, index_tab, evaluation_tab, phrase_tab, dictionary_tab = st.tabs([
+overview_tab, viewer_tab, preprocessing_tab, index_tab, evaluation_tab, phrase_tab, dictionary_tab, tolerant_tab = st.tabs([
     "Document Inventory",
     "Document Viewer",
     "Text Preprocessing",
     "Inverted Index & Retrieval",
     "Retrieval Evaluation",
     "Phrase Retrieval",
-    "Dictionary Search"
+    "Dictionary Search",
+    "Tolerant Retrieval"
 ])
 
 
@@ -990,3 +993,6 @@ with phrase_tab:
 
 with dictionary_tab:
     render_dictionary_search(documents)
+
+with tolerant_tab:
+    render_tolerant_retrieval(documents)

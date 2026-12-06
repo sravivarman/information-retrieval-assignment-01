@@ -63,3 +63,13 @@ python -m unittest discover -v
 The integration test expects the supplied 65-document collection. Set `IR_DATASET_PATH` to its location if running the test from a separate source checkout. It checks loading, tabs, construction, queries, discovery, experiments, CSV controls and dataset invalidation. AppTest cannot verify an operating-system file picker or actual browser download delivery; verify those manually. Algorithm tests use controlled documents and an independent sequence oracle.
 
 Python 3.12 grammar checks do not replace executing tests on a Python 3.12 runtime and in the target Virtual Lab environment. This README describes application operation; the final assignment report is deferred until all assignment requirements are complete.
+
+## Tolerant Retrieval
+
+Load documents and open **Tolerant Retrieval**. Choose a gram length and build the index. The tab uses the applied preprocessing settings, or the dictionary search baseline when no settings have been applied.
+
+Try `comput*`, `*verter`, `trans*ion`, or `wom?n`. Wildcard clauses use Unicode normalization and the active case setting, then match whole indexed terms. Use the indexed form for stemmed, lemmatized, or split words. Plain clauses use the full preprocessing pipeline. Each wildcard clause unions its term postings before clauses are combined with AND or OR. Rankings use matched clause count, total term frequency, and document ID.
+
+Enter a single term for spelling correction, choose an edit-distance limit, and explicitly select a suggestion to retrieve its documents. A safe length fallback covers short terms and other queries for which an edit could destroy every shared gram.
+
+**Run Tolerant Retrieval Experiments** runs ten wildcard and ten spelling workloads, checks their results against exhaustive vocabulary scans, and displays timings in nanoseconds. Each reported query timing is the median of three runs. Exhaustive validation, rendering and CSV generation are excluded. Downloads are generated in memory.

@@ -27,7 +27,7 @@ class PhraseAppTests(unittest.TestCase):
             self.assertEqual([t.label for t in at.tabs], [
                 'Document Inventory', 'Document Viewer', 'Text Preprocessing',
                 'Inverted Index & Retrieval', 'Retrieval Evaluation', 'Phrase Retrieval',
-                'Dictionary Search'])
+                'Dictionary Search', 'Tolerant Retrieval'])
             click('Build Phrase Indexes')
             idx = at.session_state['phrase_indexes']
             stats = index_statistics(idx)

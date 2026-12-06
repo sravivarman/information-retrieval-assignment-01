@@ -15,7 +15,7 @@ class DictionaryAppTests(unittest.TestCase):
             at=AppTest.from_file('app.py',default_timeout=30).run()
             next(b for b in at.button if b.label=='Load Dataset').click().run()
             self.assertFalse(at.exception,str(at.exception))
-            self.assertEqual([tab.label for tab in at.tabs][-1],'Dictionary Search')
+            self.assertEqual([tab.label for tab in at.tabs][-2:],['Dictionary Search', 'Tolerant Retrieval'])
             at.select_slider(key='dictionary_degree').set_value(2).run()
             self.assertFalse(at.exception,str(at.exception))
             next(b for b in at.button if b.label=='Build BST and B-Tree').click().run()
